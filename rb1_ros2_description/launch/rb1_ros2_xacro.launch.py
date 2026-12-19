@@ -59,6 +59,9 @@ def generate_launch_description():
         namespace=robot_name_1,
         parameters=[{'frame_prefix': robot_name_1 + '/', 'use_sim_time': use_sim_time,
                      'robot_description': ParameterValue(Command(['xacro ', robot_desc_path, ' robot_name:=', robot_name_1]), value_type=str)}],
+        remappings=[
+            ('joint_states', '/joint_states')
+        ],
         output="screen"
     )
 
@@ -93,7 +96,79 @@ def generate_launch_description():
         output="screen",
     )
 
+    # Controller configuration
+    controller_config = os.path.join(
+        description_package_path,
+        'config',
+        'rb1_controller.yaml'
+    )
+
+    # Joint state broadcaster
+    joint_state_broadcaster_spawner = Node(
+        package='controller_manager',
+        executable='spawner',
+        arguments=[
+            'joint_state_broadcaster',
+            '--controller-manager', '/controller_manager',
+            '--controller-manager-timeout', '60'
+        ],
+        output='screen'
+    )
+
+    # Differential drive controller
+    diff_drive_controller_spawner = Node(
+        package='controller_manager',
+        executable='spawner',
+        arguments=[
+            'rb1_base_controller',
+            '--controller-manager', '/controller_manager',
+            '--controller-manager-timeout', '60',
+            '--param-file', controller_config
+        ],
+        output='screen'
+    )
+
+    # Elevator position controller
+    elevator_controller_spawner = Node(
+        package='controller_manager',
+        executable='spawner',
+        arguments=[
+            'rb1_elevator_controller',
+            '--controller-manager', '/controller_manager',
+            '--controller-manager-timeout', '60',
+            '--param-file', controller_config
+        ],
+        output='screen'
+    )
+
+    # Spawn the joint state broadcaster after robot creation
+    spawn_joint_state_broadcaster = RegisterEventHandler(
+        event_handler=OnProcessExit(
+            target_action=gz_spawn_entity,
+            on_exit=[joint_state_broadcaster_spawner]
+        )
+    )
+
+    # Spawn the differential drive controller after the broadcaster
+    spawn_diff_drive_controller = RegisterEventHandler(
+        event_handler=OnProcessExit(
+            target_action=joint_state_broadcaster_spawner,
+            on_exit=[diff_drive_controller_spawner]
+        )
+    )
+
+    # Spawn the elevator controller after the base controller
+    spawn_elevator_controller = RegisterEventHandler(
+        event_handler=OnProcessExit(
+            target_action=diff_drive_controller_spawner,
+            on_exit=[elevator_controller_spawner]
+        )
+    )
+
     return LaunchDescription([
+        spawn_joint_state_broadcaster,
+        spawn_diff_drive_controller,
+        spawn_elevator_controller,
         gz_sim,
         rsp_robot,
         gz_spawn_entity,
